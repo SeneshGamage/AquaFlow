@@ -4,7 +4,7 @@ A full-stack platform for the **pet & ornamental fish market** — it connects f
 pet-shop buyers and the business owner around one workflow: **inventory → orders → shipments**,
 with an AI assistant to help users along the way.
 
-> **Status:** portfolio project in active development (target: live by 31 Oct 2026). See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status:** portfolio project in active development.
 
 ## Tech stack
 
