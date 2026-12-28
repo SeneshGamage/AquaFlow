@@ -55,4 +55,3 @@ npm install && npm run dev           # UI   -> http://localhost:3000
 
 ## Credits & license
 MIT — see [LICENSE](LICENSE). Image credits in [CREDITS.md](CREDITS.md).
->>>>>>> 8a73092 (docs: add README, roadmap, architecture and decisions)
