@@ -72,13 +72,10 @@ public class OrderService {
   }
 
   public List<OrderResponse> getOrdersBySupplier(String supplierEmail) {
-    User supplier =
-        userRepository
-            .findByEmail(supplierEmail)
-            .orElseThrow(() -> new EntityNotFoundException("Supplier not found: " + supplierEmail));
-    return orderRepository.findAllBySupplierId(supplier.getId()).stream()
-        .map(this::mapToResponse)
-        .toList();
+  User supplier = findUser(supplierEmail);
+  return orderRepository.findAllBySupplierIdOrStatus(supplier.getId(), OrderStatus.PENDING).stream()
+      .map(this::mapToResponse)
+      .toList();
   }
 
   @Transactional
