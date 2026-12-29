@@ -79,49 +79,64 @@ public class OrderService {
   }
 
   @Transactional
-  public OrderResponse updateOrderStatus(Long orderId, OrderStatus newStatus, String userEmail, String rejectionReason) {
+  public OrderResponse updateOrderStatus(
+      Long orderId, OrderStatus newStatus, String userEmail, String rejectionReason) {
+
     Order order =
         orderRepository
             .findById(orderId)
             .orElseThrow(() -> new EntityNotFoundException("Order not found: " + orderId));
+    User actor = findUser(userEmail);
 
     OrderStatus current = order.getStatus();
     if (current == null || !current.canTransitionTo(newStatus)) {
-      throw new RuntimeException(
-          "Invalid status transition: " + current + " -> " + newStatus);
+      throw new IllegalArgumentException("Invalid status transition: " + current + " -> " + newStatus); // 400
     }
+    assertMayChange(actor, order, current, newStatus); // 403
 
     Long fishId = order.getFish().getId();
 
-    // On confirmation, assign supplier (calling user) and reduce stock.
     if (newStatus == OrderStatus.CONFIRMED) {
-      User supplier =
-          userRepository
-              .findByEmail(userEmail)
-              .orElseThrow(() -> new EntityNotFoundException("Supplier not found: " + userEmail));
-      order.setSupplier(supplier);
-
-      // One atomic UPDATE ... WHERE quantity_in_stock >= qty: two concurrent confirmations cannot both win.
+      order.setSupplier(actor);
+      // one atomic UPDATE ... WHERE stock >= qty: two concurrent confirmations cannot both win
       if (fishRepository.decrementStock(fishId, order.getQuantity()) == 0) {
         throw new IllegalArgumentException("Insufficient stock to confirm order: " + orderId);
       }
     }
 
-    // On cancel, give the stock back if it was already confirmed.
-    if (newStatus == OrderStatus.CANCELLED && current == OrderStatus.CONFIRMED) {
-      fishRepository.incrementStock(fishId, order.getQuantity());
-
-      // Set the rejection reason if provided
-      if (rejectionReason != null && !rejectionReason.isBlank()) {
-        order.setRejectionReason(rejectionReason);
-    }
-
+    if (newStatus == OrderStatus.CANCELLED) {
+      if (rejectionReason == null || rejectionReason.isBlank()) {
+        throw new IllegalArgumentException("A reason is required to cancel an order");
+      }
+      order.setRejectionReason(rejectionReason.trim()); // saved for ANY cancellation (was lost for pending orders)
+      if (current == OrderStatus.CONFIRMED) {
+        fishRepository.incrementStock(fishId, order.getQuantity()); // give the confirmed stock back
+      }
     }
 
     order.setStatus(newStatus);
-    Order saved = orderRepository.save(order);
-    log.info("Order {} status updated: {} -> {}", orderId, current, newStatus);
-    return mapToResponse(saved);
+    return mapToResponse(orderRepository.save(order));
+  }
+
+  /** Who may perform which transition (the frontend's lib/order-actions.ts mirrors this). */
+  private void assertMayChange(User actor, Order order, OrderStatus current, OrderStatus next) {
+    boolean owner = actor.getRole() == Role.OWNER;
+    boolean supplier = actor.getRole() == Role.SUPPLIER;
+    boolean assignedSupplier =
+        supplier && order.getSupplier() != null && order.getSupplier().getId().equals(actor.getId());
+
+    boolean allowed =
+        switch (next) {
+          case CONFIRMED -> supplier; // any supplier may pick up a pending order
+          case CANCELLED -> owner || (supplier && (current == OrderStatus.PENDING || assignedSupplier));
+          case PACKED -> owner || assignedSupplier;
+          case SHIPPED, DELIVERED -> owner;
+          case PENDING -> false;
+        };
+
+    if (!allowed) {
+      throw new AccessDeniedException("You are not allowed to set this order to " + next);
+    }
   }
 
   public OrderResponse getOrderById(Long id) {
@@ -154,4 +169,11 @@ public class OrderService {
         .updatedAt(order.getUpdatedAt())
         .build();
   }
+
+  private User findUser(String email) {
+  return userRepository
+      .findByEmail(email)
+      .orElseThrow(() -> new EntityNotFoundException("User not found: " + email));
+}
+
 }
