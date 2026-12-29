@@ -4,6 +4,7 @@ import com.aquaflow.inventory.Fish;
 import com.aquaflow.inventory.FishRepository;
 import com.aquaflow.order.dto.OrderRequest;
 import com.aquaflow.order.dto.OrderResponse;
+import com.aquaflow.user.Role;
 import com.aquaflow.user.User;
 import com.aquaflow.user.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -11,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import org.springframework.transaction.annotation.Transactional;
