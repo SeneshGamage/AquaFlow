@@ -139,13 +139,26 @@ public class OrderService {
     }
   }
 
-  public OrderResponse getOrderById(Long id) {
-    Order order =
-        orderRepository
-            .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("Order not found: " + id));
-    return mapToResponse(order);
+public OrderResponse getOrderById(Long id, String userEmail) {
+  User user = findUser(userEmail);
+  Order order =
+      orderRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Order not found: " + id));
+  if (!mayView(user, order)) {
+    throw new AccessDeniedException("You are not allowed to view this order");
   }
+  return mapToResponse(order);
+}
+
+private boolean mayView(User user, Order order) {
+  return switch (user.getRole()) {
+    case OWNER -> true;
+    case BUYER -> order.getBuyer().getId().equals(user.getId());
+    case SUPPLIER ->
+        order.getStatus() == OrderStatus.PENDING
+            || (order.getSupplier() != null && order.getSupplier().getId().equals(user.getId()));
+    case ADMIN -> false; // admins manage users, not business data
+  };
+}
 
   private OrderResponse mapToResponse(Order order) {
     User buyer = order.getBuyer();
