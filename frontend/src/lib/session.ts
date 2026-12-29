@@ -33,3 +33,11 @@ export async function requireRole(role: Role): Promise<Session> {
   if (session.role !== role) redirect("/unauthorized");
   return session;
 }
+
+/** Like requireRole, but any of several roles may enter (e.g. suppliers and owners). */
+export async function requireAnyRole(roles: Role[]): Promise<Session> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+  if (!roles.includes(session.role)) redirect("/unauthorized");
+  return session;
+}
