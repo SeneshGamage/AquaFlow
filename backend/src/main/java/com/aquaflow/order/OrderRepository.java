@@ -12,5 +12,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
   List<Order> findAllByBuyerIdAndStatus(Long buyerId, OrderStatus status);
 
+  List<Order> findAllBySupplierIdOrStatus(Long supplierId, OrderStatus status);
+
   long countByStatus(OrderStatus status);
 }

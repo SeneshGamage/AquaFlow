@@ -11,6 +11,7 @@ export const NAV_LINKS: Record<Role, NavLink[]> = {
   OWNER: [
     { href: "/owner/dashboard", label: "Dashboard" },
     { href: "/owner/inventory", label: "Inventory" },
+    { href: "/owner/orders", label: "Orders" },
   ],
   SUPPLIER: [{ href: "/supplier/orders", label: "Orders" }],
   BUYER: [

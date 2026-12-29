@@ -4,6 +4,7 @@ import com.aquaflow.inventory.Fish;
 import com.aquaflow.inventory.FishRepository;
 import com.aquaflow.order.dto.OrderRequest;
 import com.aquaflow.order.dto.OrderResponse;
+import com.aquaflow.user.Role;
 import com.aquaflow.user.User;
 import com.aquaflow.user.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -11,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import org.springframework.transaction.annotation.Transactional;
@@ -72,68 +74,93 @@ public class OrderService {
   }
 
   public List<OrderResponse> getOrdersBySupplier(String supplierEmail) {
-    User supplier =
-        userRepository
-            .findByEmail(supplierEmail)
-            .orElseThrow(() -> new EntityNotFoundException("Supplier not found: " + supplierEmail));
-    return orderRepository.findAllBySupplierId(supplier.getId()).stream()
-        .map(this::mapToResponse)
-        .toList();
+  User supplier = findUser(supplierEmail);
+  return orderRepository.findAllBySupplierIdOrStatus(supplier.getId(), OrderStatus.PENDING).stream()
+      .map(this::mapToResponse)
+      .toList();
   }
 
   @Transactional
-  public OrderResponse updateOrderStatus(Long orderId, OrderStatus newStatus, String userEmail, String rejectionReason) {
+  public OrderResponse updateOrderStatus(
+      Long orderId, OrderStatus newStatus, String userEmail, String rejectionReason) {
+
     Order order =
         orderRepository
             .findById(orderId)
             .orElseThrow(() -> new EntityNotFoundException("Order not found: " + orderId));
+    User actor = findUser(userEmail);
 
     OrderStatus current = order.getStatus();
     if (current == null || !current.canTransitionTo(newStatus)) {
-      throw new RuntimeException(
-          "Invalid status transition: " + current + " -> " + newStatus);
+      throw new IllegalArgumentException("Invalid status transition: " + current + " -> " + newStatus); // 400
     }
+    assertMayChange(actor, order, current, newStatus); // 403
 
     Long fishId = order.getFish().getId();
 
-    // On confirmation, assign supplier (calling user) and reduce stock.
     if (newStatus == OrderStatus.CONFIRMED) {
-      User supplier =
-          userRepository
-              .findByEmail(userEmail)
-              .orElseThrow(() -> new EntityNotFoundException("Supplier not found: " + userEmail));
-      order.setSupplier(supplier);
-
-      // One atomic UPDATE ... WHERE quantity_in_stock >= qty: two concurrent confirmations cannot both win.
+      order.setSupplier(actor);
+      // one atomic UPDATE ... WHERE stock >= qty: two concurrent confirmations cannot both win
       if (fishRepository.decrementStock(fishId, order.getQuantity()) == 0) {
         throw new IllegalArgumentException("Insufficient stock to confirm order: " + orderId);
       }
     }
 
-    // On cancel, give the stock back if it was already confirmed.
-    if (newStatus == OrderStatus.CANCELLED && current == OrderStatus.CONFIRMED) {
-      fishRepository.incrementStock(fishId, order.getQuantity());
-
-      // Set the rejection reason if provided
-      if (rejectionReason != null && !rejectionReason.isBlank()) {
-        order.setRejectionReason(rejectionReason);
-    }
-
+    if (newStatus == OrderStatus.CANCELLED) {
+      if (rejectionReason == null || rejectionReason.isBlank()) {
+        throw new IllegalArgumentException("A reason is required to cancel an order");
+      }
+      order.setRejectionReason(rejectionReason.trim()); // saved for ANY cancellation (was lost for pending orders)
+      if (current == OrderStatus.CONFIRMED) {
+        fishRepository.incrementStock(fishId, order.getQuantity()); // give the confirmed stock back
+      }
     }
 
     order.setStatus(newStatus);
-    Order saved = orderRepository.save(order);
-    log.info("Order {} status updated: {} -> {}", orderId, current, newStatus);
-    return mapToResponse(saved);
+    return mapToResponse(orderRepository.save(order));
   }
 
-  public OrderResponse getOrderById(Long id) {
-    Order order =
-        orderRepository
-            .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("Order not found: " + id));
-    return mapToResponse(order);
+  /** Who may perform which transition (the frontend's lib/order-actions.ts mirrors this). */
+  private void assertMayChange(User actor, Order order, OrderStatus current, OrderStatus next) {
+    boolean owner = actor.getRole() == Role.OWNER;
+    boolean supplier = actor.getRole() == Role.SUPPLIER;
+    boolean assignedSupplier =
+        supplier && order.getSupplier() != null && order.getSupplier().getId().equals(actor.getId());
+
+    boolean allowed =
+        switch (next) {
+          case CONFIRMED -> supplier; // any supplier may pick up a pending order
+          case CANCELLED -> owner || (supplier && (current == OrderStatus.PENDING || assignedSupplier));
+          case PACKED -> owner || assignedSupplier;
+          case SHIPPED, DELIVERED -> owner;
+          case PENDING -> false;
+        };
+
+    if (!allowed) {
+      throw new AccessDeniedException("You are not allowed to set this order to " + next);
+    }
   }
+
+public OrderResponse getOrderById(Long id, String userEmail) {
+  User user = findUser(userEmail);
+  Order order =
+      orderRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Order not found: " + id));
+  if (!mayView(user, order)) {
+    throw new AccessDeniedException("You are not allowed to view this order");
+  }
+  return mapToResponse(order);
+}
+
+private boolean mayView(User user, Order order) {
+  return switch (user.getRole()) {
+    case OWNER -> true;
+    case BUYER -> order.getBuyer().getId().equals(user.getId());
+    case SUPPLIER ->
+        order.getStatus() == OrderStatus.PENDING
+            || (order.getSupplier() != null && order.getSupplier().getId().equals(user.getId()));
+    case ADMIN -> false; // admins manage users, not business data
+  };
+}
 
   private OrderResponse mapToResponse(Order order) {
     User buyer = order.getBuyer();
@@ -157,4 +184,11 @@ public class OrderService {
         .updatedAt(order.getUpdatedAt())
         .build();
   }
+
+  private User findUser(String email) {
+  return userRepository
+      .findByEmail(email)
+      .orElseThrow(() -> new EntityNotFoundException("User not found: " + email));
+}
+
 }

@@ -67,7 +67,8 @@ public class OrderController {
   @PreAuthorize("isAuthenticated()")
   @GetMapping("/{id}")
   public ResponseEntity<ApiResponse<OrderResponse>> getOrderById(@PathVariable Long id) {
-    return ResponseEntity.ok(ApiResponse.success(orderService.getOrderById(id), "Order retrieved"));
+    String email = SecurityContextHolder.getContext().getAuthentication().getName();
+    return ResponseEntity.ok(ApiResponse.success(orderService.getOrderById(id, email), "Order retrieved"));
   }
 
   @Operation(summary = "Update order status")
