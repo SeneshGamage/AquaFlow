@@ -18,6 +18,7 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
+
 export const config = {
   matcher: ["/admin/:path*", "/owner/:path*", "/supplier/:path*", "/buyer/:path*"],
 };
