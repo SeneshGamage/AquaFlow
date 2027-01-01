@@ -5,6 +5,7 @@ import type { ApiResponse } from "@/lib/types";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
+// Custom error class for API errors, including the HTTP status code and message.
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -35,6 +36,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     /* response had no JSON body */
   }
 
+  // If the response is not ok or the body indicates failure, throw an ApiError with the status and message.
   if (!res.ok || !body?.success) {
     throw new ApiError(res.status, body?.message ?? `Request failed (${res.status})`);
   }

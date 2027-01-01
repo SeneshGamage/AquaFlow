@@ -57,10 +57,12 @@ export function parseStatusFilter(raw: string | string[] | undefined): OrderStat
   return ORDER_STATUSES.includes(value as OrderStatus) ? (value as OrderStatus) : "ALL";
 }
 
+// Count how many orders are in each status. This is used to show the counts in the tabs.
 export function countByStatus(orders: Order[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const o of orders) counts[o.status] = (counts[o.status] ?? 0) + 1;
   return counts;
 }
 
+// Sort orders by creation date, newest first. This is used to show the most recent orders at the top of the list.
 export const newestFirst = (a: Order, b: Order) => b.createdAt.localeCompare(a.createdAt);
